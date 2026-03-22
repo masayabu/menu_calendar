@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3月の献立カレンダー</title>
+    <style>
+        :root {
+            --primary-color: #ff7e5f;
+            --bg-color: #f8f9fa;
+            --sun-color: #ff4d4d; /* 日曜日の赤 */
+            --sat-color: #4d79ff; /* 土曜日の青 */
+        }
+        body { font-family: "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif; background: var(--bg-color); margin: 0; padding: 20px; display: flex; flex-direction: column; align-items: center; }
+        h1 { color: #333; margin-bottom: 20px; }
+        .actions { display: flex; gap: 10px; margin-bottom: 16px; }
+        .action-btn { background: #2d8cff; color: white; border: 0; border-radius: 6px; padding: 8px 12px; cursor: pointer; font-weight: bold; }
+        .action-btn:hover { filter: brightness(0.95); }
+        .action-btn.import { background: #2bb673; }
+
+        .container { display: flex; gap: 30px; max-width: 1100px; width: 100%; align-items: flex-start; }
+
+        /* メニューエリア */
+        #menu-list { width: 250px; background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); position: sticky; top: 20px; }
+        .menu-item { background: var(--primary-color); color: white; padding: 10px 15px; margin-bottom: 10px; border-radius: 6px; cursor: grab; text-align: center; font-weight: bold; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .menu-item:hover { transform: scale(1.03); }
+
+        /* カレンダーエリア */
+        #calendar { flex-grow: 1; display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        
+        .day-header { text-align: center; font-weight: bold; padding: 10px; color: #666; border-bottom: 2px solid #eee; }
+        /* 曜日の色付け */
+        .day-header:nth-child(1) { color: var(--sun-color); } /* 日曜ヘッダー */
+        .day-header:nth-child(7) { color: var(--sat-color); } /* 土曜ヘッダー */
+
+        .day { min-height: 120px; border: 1px solid #eee; border-radius: 8px; padding: 5px; background: #fff; transition: all 0.2s; }
+        .day.drag-over { background: #fff3f0; border: 2px dashed var(--primary-color); transform: scale(1.02); z-index: 10; }
+        
+        .day-number { font-weight: bold; margin-bottom: 8px; color: #555; font-size: 1.1rem; }
+        
+        /* 日付セルの色付け (1列目=日、7列目=土) */
+        .day:nth-child(7n+8) .day-number { color: var(--sun-color); } /* 日曜 */
+        .day:nth-child(7n+14) .day-number { color: var(--sat-color); } /* 土曜 */
+        .day:nth-child(7n+8) { background-color: #fff9f9; } /* 日曜背景 */
+        .day:nth-child(7n+14) { background-color: #f9faff; } /* 土曜背景 */
+
+        .planned-item { background: #4ecdc4; color: white; font-size: 0.85rem; padding: 6px; border-radius: 4px; margin-top: 5px; cursor: pointer; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        .planned-item:hover { background: #ff6b6b; text-decoration: line-through; }
+        .planned-item::after { content: " ✕"; font-size: 0.7rem; opacity: 0.7; }
+    </style>
+</head>
+<body>
+
+    <h1>📅 3月の献立マネージャー</h1>
+    <div class="actions">
+        <button id="export-json" class="action-btn" type="button">JSONエクスポート</button>
+        <button id="import-json" class="action-btn import" type="button">JSONインポート</button>
+        <input id="import-file" type="file" accept="application/json" style="display:none;">
+    </div>
+
+    <div class="container">
+        <div id="menu-list">
+            <h3>メニュー</h3>
+            <div class="menu-item" draggable="true">1. ピザ(南信州菓子工房)</div>
+            <div class="menu-item" draggable="true">2. お好み焼き</div>
+            <div class="menu-item" draggable="true">3. 麻婆豆腐</div>
+            <div class="menu-item" draggable="true">4. ペッパーランチ</div>
+            <div class="menu-item" draggable="true">5. 炒飯＆餃子</div>
+            <div class="menu-item" draggable="true">6. 鳥野菜</div>
+            <div class="menu-item" draggable="true">7. 手巻き寿司</div>
+            <div class="menu-item" draggable="true">8. ハンバーグ</div>
+            <div class="menu-item" draggable="true">9. 肉巻きおにぎり</div>
+            <p style="font-size: 0.8rem; color: #999; margin-top: 20px;">※メニューをカレンダーにドラッグしてね。追加されたメニューをクリックすると消せます。</p>
+        </div>
+
+        <div id="calendar">
+            <div class="day-header">日</div><div class="day-header">月</div>
+            <div class="day-header">火</div><div class="day-header">水</div>
+            <div class="day-header">木</div><div class="day-header">金</div>
+            <div class="day-header">土</div>
+        </div>
+    </div>
+
+    <script>
+        const calendar = document.getElementById('calendar');
+        const exportButton = document.getElementById('export-json');
+        const importButton = document.getElementById('import-json');
+        const importFileInput = document.getElementById('import-file');
+        let draggedItemText = '';
+
+        function generateCalendar(year, month) {
+            const firstDay = new Date(year, month, 1).getDay();
+            const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+            function attachDropEvents(dayDiv) {
+                dayDiv.addEventListener('dragover', e => { e.preventDefault(); dayDiv.classList.add('drag-over'); });
+                dayDiv.addEventListener('dragleave', () => dayDiv.classList.remove('drag-over'));
+                dayDiv.addEventListener('drop', e => {
+                    e.preventDefault();
+                    dayDiv.classList.remove('drag-over');
+                    addMenuToDay(dayDiv, draggedItemText);
+                });
+            }
+
+            // 1日より前の空白
+            for (let i = 0; i < firstDay; i++) {
+                const emptyDiv = document.createElement('div');
+                emptyDiv.classList.add('day');
+                emptyDiv.style.background = "#f1f1f1"; // 月外の背景
+                calendar.appendChild(emptyDiv);
+            }
+
+            for (let d = 1; d <= daysInMonth; d++) {
+                const dayDiv = document.createElement('div');
+                dayDiv.classList.add('day');
+                dayDiv.innerHTML = `<div class="day-number">${d}</div>`;
+                dayDiv.dataset.date = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+
+                attachDropEvents(dayDiv);
+
+                calendar.appendChild(dayDiv);
+            }
+
+            // 3月表示の末尾に 4/1 を追加
+            const nextMonthDay = document.createElement('div');
+            nextMonthDay.classList.add('day');
+            nextMonthDay.style.background = "#f1f1f1";
+            nextMonthDay.innerHTML = `<div class="day-number">4/1</div>`;
+            nextMonthDay.dataset.date = `${year}-04-01`;
+            attachDropEvents(nextMonthDay);
+            calendar.appendChild(nextMonthDay);
+        }
+
+        // ドラッグ開始イベントを親要素で委譲してキャッチ
+        document.addEventListener('dragstart', e => {
+            if(e.target.classList.contains('menu-item')) {
+                draggedItemText = e.target.innerText;
+            }
+        });
+
+        function addMenuToDay(targetDay, text) {
+            if(!text) return;
+            const plan = document.createElement('div');
+            plan.classList.add('planned-item');
+            plan.innerText = text;
+            plan.onclick = (e) => {
+                e.stopPropagation();
+                plan.remove();
+            };
+            targetDay.appendChild(plan);
+        }
+
+        function getDayCellsWithDate() {
+            return Array.from(calendar.querySelectorAll('.day')).filter(day => day.dataset.date);
+        }
+
+        function exportPlansAsJson() {
+            const plans = getDayCellsWithDate().map(day => {
+                const items = Array.from(day.querySelectorAll('.planned-item')).map(item => item.innerText);
+                return { date: day.dataset.date, items };
+            }).filter(plan => plan.items.length > 0);
+
+            const payload = {
+                version: 1,
+                exportedAt: new Date().toISOString(),
+                plans
+            };
+
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `menu-calendar-${targetYear}-03.json`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+        }
+
+        function clearAllPlans() {
+            calendar.querySelectorAll('.planned-item').forEach(item => item.remove());
+        }
+
+        function importPlansFromJson(payload) {
+            if (!payload || !Array.isArray(payload.plans)) {
+                throw new Error('JSONの形式が正しくありません。');
+            }
+
+            const dayMap = new Map(getDayCellsWithDate().map(day => [day.dataset.date, day]));
+            clearAllPlans();
+
+            payload.plans.forEach(plan => {
+                if (!plan || typeof plan.date !== 'string' || !Array.isArray(plan.items)) return;
+                const dayCell = dayMap.get(plan.date);
+                if (!dayCell) return;
+                plan.items.forEach(text => {
+                    if (typeof text === 'string' && text.trim()) {
+                        addMenuToDay(dayCell, text.trim());
+                    }
+                });
+            });
+        }
+
+        exportButton.addEventListener('click', exportPlansAsJson);
+        importButton.addEventListener('click', () => importFileInput.click());
+        importFileInput.addEventListener('change', e => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = () => {
+                try {
+                    const payload = JSON.parse(reader.result);
+                    importPlansFromJson(payload);
+                    alert('JSONをインポートしました。');
+                } catch (error) {
+                    alert(`インポートに失敗しました: ${error.message}`);
+                } finally {
+                    importFileInput.value = '';
+                }
+            };
+            reader.onerror = () => {
+                alert('ファイルの読み込みに失敗しました。');
+                importFileInput.value = '';
+            };
+            reader.readAsText(file, 'utf-8');
+        });
+
+        // 現在の3月（または2026年3月）を表示
+        const targetYear = 2026;
+        generateCalendar(targetYear, 2); 
+    </script>
+</body>
+</html>
